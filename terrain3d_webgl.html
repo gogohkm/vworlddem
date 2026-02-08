@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>V-World 3D 지형 뷰어</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        #vmap { width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+
+        #controls {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            z-index: 1000;
+            background: rgba(30, 30, 30, 0.9);
+            color: #eee;
+            border-radius: 10px;
+            padding: 16px;
+            min-width: 280px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(8px);
+        }
+        #controls h2 {
+            font-size: 15px;
+            margin-bottom: 12px;
+            color: #fff;
+            border-bottom: 1px solid rgba(255,255,255,0.15);
+            padding-bottom: 8px;
+        }
+        .input-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .input-group label {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            font-size: 11px;
+            color: #aaa;
+        }
+        .input-group input {
+            margin-top: 3px;
+            padding: 6px 8px;
+            border: 1px solid #555;
+            border-radius: 5px;
+            background: #2a2a2a;
+            color: #fff;
+            font-size: 13px;
+            width: 100%;
+        }
+        .input-group input:focus {
+            outline: none;
+            border-color: #4a9eff;
+        }
+        .btn-row {
+            display: flex;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        button {
+            flex: 1;
+            padding: 8px 12px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+        #btn-fly {
+            background: #2979ff;
+            color: #fff;
+        }
+        #btn-fly:hover { background: #1565c0; }
+        #btn-top {
+            background: #444;
+            color: #ddd;
+        }
+        #btn-top:hover { background: #555; }
+
+        .basemap-row {
+            display: flex;
+            gap: 4px;
+            margin-top: 10px;
+        }
+        .basemap-btn {
+            flex: 1;
+            padding: 6px 4px;
+            font-size: 11px;
+            border-radius: 4px;
+            background: #333;
+            color: #aaa;
+            border: 1px solid #555;
+        }
+        .basemap-btn.active {
+            background: #1e5799;
+            color: #fff;
+            border-color: #2979ff;
+        }
+        .basemap-btn:hover { background: #444; }
+
+        .slider-group {
+            margin-top: 10px;
+        }
+        .slider-group label {
+            font-size: 11px;
+            color: #aaa;
+            display: flex;
+            justify-content: space-between;
+        }
+        .slider-group input[type="range"] {
+            width: 100%;
+            margin-top: 4px;
+            accent-color: #2979ff;
+        }
+
+        #info-bar {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: rgba(30, 30, 30, 0.85);
+            color: #ccc;
+            padding: 6px 16px;
+            border-radius: 6px;
+            font-size: 12px;
+            backdrop-filter: blur(6px);
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 999;
+            pointer-events: none;
+            font-size: 24px;
+            color: rgba(255, 255, 255, 0.5);
+            text-shadow: 0 0 3px rgba(0,0,0,0.8);
+        }
+    </style>
+</head>
+<body>
+    <div id="vmap"></div>
+    <div id="crosshair">+</div>
+
+    <div id="controls">
+        <h2>3D 지형 뷰어</h2>
+        <div class="input-group">
+            <label>위도 (Latitude)
+                <input type="number" id="lat" value="37.5665" step="0.0001" min="33" max="43">
+            </label>
+            <label>경도 (Longitude)
+                <input type="number" id="lon" value="126.9780" step="0.0001" min="124" max="132">
+            </label>
+        </div>
+        <div class="input-group">
+            <label>고도 (m)
+                <input type="number" id="alt" value="3000" step="100" min="100" max="50000000">
+            </label>
+        </div>
+        <div class="btn-row">
+            <button id="btn-fly">이동 (Fly To)</button>
+            <button id="btn-top">위에서 보기</button>
+        </div>
+
+        <div class="basemap-row">
+            <button class="basemap-btn" data-type="PHOTO" id="bm-photo">위성</button>
+            <button class="basemap-btn active" data-type="PHOTO_HYBRID" id="bm-hybrid">하이브리드</button>
+            <button class="basemap-btn" data-type="GRAPHIC" id="bm-graphic">지도</button>
+        </div>
+
+        <div class="slider-group">
+            <label>
+                <span>카메라 기울기 (Pitch)</span>
+                <span id="pitch-val">-30°</span>
+            </label>
+            <input type="range" id="pitch" min="-90" max="0" value="-30" step="1">
+        </div>
+    </div>
+
+    <div id="info-bar">좌표 정보를 불러오는 중...</div>
+
+    <script type="text/javascript"
+        src="https://map.vworld.kr/js/webglMapInit.js.do?version=2.0&apiKey=70B97E15-5EC0-3E96-B93F-ADC292DFF641">
+    </script>
+    <script type="text/javascript"
+        src="https://cesium.com/downloads/cesiumjs/releases/1.82/Build/Cesium/Cesium.js">
+    </script>
+    <script>
+        // ─── 전역 변수 ───
+        var map3d = null;
+
+        // ─── 지도 초기화 ───
+        function initMap() {
+            var lat = parseFloat(document.getElementById('lat').value);
+            var lon = parseFloat(document.getElementById('lon').value);
+            var alt = parseFloat(document.getElementById('alt').value);
+
+            var mapOptions = new vw.MapOptions(
+                vw.BasemapType.PHOTO_HYBRID,
+                "",
+                vw.DensityType.BASIC,
+                vw.DensityType.BASIC,
+                false,
+                new vw.CameraPosition(
+                    new vw.CoordZ(lon, lat, 13487000),
+                    new vw.Direction(-90, 0, 0)
+                ),
+                new vw.CameraPosition(
+                    new vw.CoordZ(lon, lat, alt),
+                    new vw.Direction(0, -30, 0)
+                )
+            );
+            map3d = new vw.Map("vmap", mapOptions);
+
+            // Cesium 뷰어가 준비되면 이벤트 등록
+            waitForViewer(function () {
+                setupCameraTracking();
+            });
+        }
+
+        // ws3d.viewer 가 로드될 때까지 대기
+        function waitForViewer(callback) {
+            var tries = 0;
+            var timer = setInterval(function () {
+                tries++;
+                if (typeof ws3d !== 'undefined' && ws3d.viewer) {
+                    clearInterval(timer);
+                    callback();
+                } else if (tries > 100) {
+                    clearInterval(timer);
+                    document.getElementById('info-bar').textContent =
+                        'V-World 3D 엔진 로딩 실패. 페이지를 새로고침하세요.';
+                }
+            }, 200);
+        }
+
+        // ─── 카메라 위치 추적 (하단 정보바) ───
+        function setupCameraTracking() {
+            var viewer = ws3d.viewer;
+            var infoBar = document.getElementById('info-bar');
+
+            viewer.camera.changed.addEventListener(function () {
+                updateInfoBar(viewer, infoBar);
+            });
+            // 초기 표시
+            updateInfoBar(viewer, infoBar);
+        }
+
+        function updateInfoBar(viewer, infoBar) {
+            try {
+                var pos = viewer.camera.positionCartographic;
+                var lat = Cesium.Math.toDegrees(pos.latitude).toFixed(5);
+                var lon = Cesium.Math.toDegrees(pos.longitude).toFixed(5);
+                var alt = pos.height.toFixed(0);
+                infoBar.textContent =
+                    '카메라: ' + lat + '°N, ' + lon + '°E | 고도: ' +
+                    Number(alt).toLocaleString() + 'm';
+            } catch (e) {
+                // 아직 로딩 중
+            }
+        }
+
+        // ─── 카메라 이동 ───
+        function flyToLocation() {
+            var lat = parseFloat(document.getElementById('lat').value);
+            var lon = parseFloat(document.getElementById('lon').value);
+            var alt = parseFloat(document.getElementById('alt').value);
+            var pitch = parseFloat(document.getElementById('pitch').value);
+
+            if (isNaN(lat) || isNaN(lon) || isNaN(alt)) {
+                alert('위도, 경도, 고도를 올바르게 입력하세요.');
+                return;
+            }
+
+            ws3d.viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(lon, lat, alt),
+                orientation: {
+                    heading: Cesium.Math.toRadians(0),
+                    pitch: Cesium.Math.toRadians(pitch),
+                    roll: 0.0
+                },
+                duration: 2.0
+            });
+        }
+
+        function flyTopDown() {
+            var lat = parseFloat(document.getElementById('lat').value);
+            var lon = parseFloat(document.getElementById('lon').value);
+            var alt = parseFloat(document.getElementById('alt').value);
+
+            ws3d.viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(lon, lat, alt * 1.5),
+                orientation: {
+                    heading: 0,
+                    pitch: Cesium.Math.toRadians(-90),
+                    roll: 0.0
+                },
+                duration: 2.0
+            });
+        }
+
+        // ─── 배경지도 전환 ───
+        function switchBasemap(type) {
+            // 버튼 UI 업데이트
+            document.querySelectorAll('.basemap-btn').forEach(function (btn) {
+                btn.classList.remove('active');
+            });
+            document.getElementById('bm-' + type.toLowerCase().replace('_', '-')
+                .replace('photo-hybrid', 'hybrid')).classList.add('active');
+
+            // V-World 배경지도 변경
+            try {
+                if (type === 'PHOTO') {
+                    map3d.setBasemapType(vw.BasemapType.PHOTO);
+                } else if (type === 'PHOTO_HYBRID') {
+                    map3d.setBasemapType(vw.BasemapType.PHOTO_HYBRID);
+                } else {
+                    map3d.setBasemapType(vw.BasemapType.GRAPHIC);
+                }
+            } catch (e) {
+                // setBasemapType이 없는 경우 대체 방법
+                console.log('배경지도 전환:', type, e);
+            }
+        }
+
+        // ─── 이벤트 바인딩 ───
+        document.getElementById('btn-fly').addEventListener('click', flyToLocation);
+        document.getElementById('btn-top').addEventListener('click', flyTopDown);
+
+        // Enter 키로 이동
+        ['lat', 'lon', 'alt'].forEach(function (id) {
+            document.getElementById(id).addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') flyToLocation();
+            });
+        });
+
+        // 배경지도 버튼
+        document.querySelectorAll('.basemap-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                switchBasemap(this.dataset.type);
+            });
+        });
+
+        // 기울기 슬라이더
+        document.getElementById('pitch').addEventListener('input', function () {
+            document.getElementById('pitch-val').textContent = this.value + '°';
+        });
+
+        // ─── 지도 시작 ───
+        initMap();
+    </script>
+</body>
+</html>
